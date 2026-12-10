@@ -22,7 +22,7 @@ jobs:
       - name: Add Rust targets
         run: rustup target add wasm32-unknown-unknown
       - name: Use supported Node.js version
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 26
       - name: Install system dependencies

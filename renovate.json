@@ -26,6 +26,10 @@
       "matchManagers": ["dockerfile"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "Docker minor, patch and digest updates"
+    },
+    {
+      "matchDepNames": ["rust", "dtolnay/rust-toolchain"],
+      "fetchChangeLogs": "off"
     }
   ]
 }

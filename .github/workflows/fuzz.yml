@@ -94,14 +94,14 @@ jobs:
           -artifact_prefix=${{ github.workspace }}/artifacts/${{ matrix.target }}/
       - name: Upload crash artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-${{ matrix.target }}-artifacts
           path: artifacts/${{ matrix.target }}/
           if-no-files-found: ignore
       - name: Upload corpus snapshot
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-${{ matrix.target }}-corpus
           path: parser/fuzz/corpus/${{ matrix.target }}/

@@ -24,7 +24,7 @@
   memchr      = "2.8.0"
 
 [dev-dependencies]
-  comfy-table = { version = "7.2.2" }
+  comfy-table = { version = "8.0.0" }
   libc        = "0.2"
   regex       = "1.12.3"
   serde       = { version = "1.0.228", features = ["derive"] }

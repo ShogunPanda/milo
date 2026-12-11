@@ -333,7 +333,7 @@ jobs:
           appendFileSync(GITHUB_OUTPUT, `predicate=${JSON.stringify(predicate)}\n`)
           JS
       - name: Attest native release assets
-        uses: actions/attest@daf44fb950173508f38bd2406030372c1d1162b1 # v3.0.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: '/tmp/release/*.tar.gz'
           predicate-type: ${{ steps.provenance.outputs.predicate-type }}

@@ -17,7 +17,7 @@ jobs:
       - name: Use supported Rust version
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: nightly-2026-07-29
+          toolchain: nightly-2026-12-11
           components: rustfmt, clippy, rust-src
       - name: Add Rust targets
         run: rustup target add wasm32-unknown-unknown
@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@v3
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: nightly-2026-07-29
+          toolchain: nightly-2026-12-11
           components: rust-src
       - uses: actions/cache@v6
         with:

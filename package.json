@@ -24,7 +24,7 @@
     "lint": "eslint --cache \"parser/wasm/**/*.js\" \"benchmarks/wasm/**/*.js\" \"references/wasm/**/*.js\" references/reference.js"
   },
   "dependencies": {
-    "@cowtech/eslint-config": "^11.1.3",
+    "@cowtech/eslint-config": "^12.0.0",
     "@eslint/compat": "^2.1.1",
     "eslint": "^10.11.0",
     "prettier": "^3.9.9",

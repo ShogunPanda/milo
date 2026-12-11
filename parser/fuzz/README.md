@@ -25,7 +25,7 @@ member). `cargo-fuzz` builds it only when you invoke `cargo fuzz`.
 cargo install cargo-fuzz
 ```
 
-The active toolchain is already `nightly-2026-07-29`, which supports the
+The active toolchain is already `nightly-2026-12-11`, which supports the
 sanitizer flags `cargo-fuzz` uses.
 
 ## Run

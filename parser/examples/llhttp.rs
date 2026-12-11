@@ -4,14 +4,19 @@ use std::{
   path::{Component, Path},
 };
 
-use comfy_table::{Attribute, Cell, Table, modifiers::UTF8_ROUND_CORNERS};
+use comfy_table::{Attribute, Cell, ContentLineStyle, LineStyle, Table, TableStyle};
 
 use crate::helpers::llhttp::{Body, Event, Payload, TestCase, list_tests, load_test, run_test};
 
 #[path = "../tests/helpers/mod.rs"]
 mod helpers;
 
-const TABLE_BORDERS: &str = "││──├─┼┤│    ┬┴┬┴┌┐└┘";
+const TABLE_STYLE: TableStyle = TableStyle::new()
+  .top_border(LineStyle::new('╭', '─', '┬', '╮'))
+  .header_lines(ContentLineStyle::new('│', '│', '│'))
+  .header_separator(LineStyle::new('├', '─', '┼', '┤'))
+  .content_lines(ContentLineStyle::new('│', '│', '│'))
+  .bottom_border(LineStyle::new('╰', '─', '┴', '╯'));
 const RESET: &str = "\x1b[0m";
 const BOLD: &str = "\x1b[1m";
 const BOLD_RED: &str = "\x1b[1m\x1b[31m";
@@ -195,13 +200,10 @@ fn show_test(case: TestCase, section: &str) {
 
   // Build and show the table
   let mut table = Table::new();
-  table
-    .load_preset(TABLE_BORDERS)
-    .apply_modifier(UTF8_ROUND_CORNERS)
-    .set_header(vec![
-      Cell::new("LLHTTP").add_attribute(Attribute::Bold),
-      Cell::new("Milo").add_attribute(Attribute::Bold),
-    ]);
+  table.load_style(TABLE_STYLE).set_header(vec![
+    Cell::new("LLHTTP").add_attribute(Attribute::Bold),
+    Cell::new("Milo").add_attribute(Attribute::Bold),
+  ]);
 
   let llhttp: Vec<String> = case.llhttp.into_iter().filter(|l| !l.ends_with(" complete")).collect();
 

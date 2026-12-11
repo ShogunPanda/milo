@@ -486,7 +486,7 @@ llhttp corpus in sync, and a small `scripts`-style dump to convert each YAML
 ## 8. Build & Run Commands
 
 ```sh
-# 1) Install the fuzzer. The active toolchain is already nightly-2026-07-29.
+# 1) Install the fuzzer. The active toolchain is already nightly-2026-12-11.
 cargo install cargo-fuzz
 
 # 2) Seed the corpus (one-time / refresh).
@@ -592,7 +592,7 @@ parser/fuzz/corpus/           # growing corpus (commit only curated seeds)
 |------|------------|
 | Running a fixed 64 KiB event buffer with larger inputs wastes cycles | Cap `parse` feed to **64 KiB** (`MAX_FEED`) in all harnesses; fuzz body sizes within that budget. |
 | Fuzzer hangs on pathological inputs (state-machine livelock) | Use `-timeout` (default 1200 s) and add a `-rss_limit_mb`; the parser uses `suspend!()`/`paused`, so streams that don't terminate will be caught by the deadline. |
-| `cargo-fuzz` needs nightly + sanitizer; install friction | The repo already pins `nightly-2026-07-29`; document `cargo install cargo-fuzz` once. Keep the `oracle` feature optional so llhttp's C toolchain is not a blocker. |
+| `cargo-fuzz` needs nightly + sanitizer; install friction | The repo already pins `nightly-2026-12-11`; document `cargo install cargo-fuzz` once. Keep the `oracle` feature optional so llhttp's C toolchain is not a blocker. |
 | WAsm target not installed in CI | `rustup target add wasm32-unknown-unknown` (already in the main CI), and install binaryen for `wasm-opt`. |
 | Differential oracle adds a heavy C dependency | Feature-gate it; fall back to the self-contained conformance oracle for the default/CI run, and use `references/rust` for one-off cross-checks. |
 | False positives from the conformance oracle (Milo may intentionally be lenient) | Scope the oracle to **RFC MUSTs** (CL+TE, TE-not-chunked, duplicate CL). For any lenient-by-design case, whitelist with a comment and only assert the *ambiguity* class. |

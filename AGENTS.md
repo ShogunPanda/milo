@@ -18,7 +18,7 @@ Required tools:
 Install the pinned toolchain, the Rust sources required by the WebAssembly release build, and the WebAssembly target:
 
 ```sh
-rustup toolchain install nightly-2026-07-29 --component rust-src
+rustup toolchain install nightly-2026-12-11 --component rust-src
 rustup target add wasm32-unknown-unknown
 ```
 

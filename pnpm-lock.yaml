@@ -25,8 +25,8 @@ importers:
         version: 0.1.0(prettier@3.10.2)
     devDependencies:
       cleaner-spec-reporter:
-        specifier: ^2.0.1
-        version: 2.0.1
+        specifier: ^3.0.0
+        version: 3.0.1
 
 packages:
 
@@ -515,9 +515,9 @@ packages:
   caniuse-lite@1.0.30001814:
     resolution: {integrity: sha512-/Uaf1lAzr59XcMpW0o96WoEfr+VXK2OX4U9AgFoiSHsVJ4HppnIFUjtYzsyDH2+tgANaQb2/oxYGwCPapN1FpA==}
 
-  cleaner-spec-reporter@2.0.1:
-    resolution: {integrity: sha512-ayqqK85LkMwAZIRnL0WiLG8HU5gjmq9XNKpUK4F8xE1ydnJM/E6qbaYflOyhSUmxleC0wFJnzCHE8VNh5npnIA==}
-    engines: {node: '>= 22.21.0'}
+  cleaner-spec-reporter@3.0.1:
+    resolution: {integrity: sha512-rufikKjPug56jOgr17HMv2HyAudEKCSs6USzmq/s218uDjGdWlDCDUi2WxMg4xDS9vf1MO7gPbVyx+o/JRZ39A==}
+    engines: {node: '>= 24.0.0'}
 
   comment-parser@1.4.9:
     resolution: {integrity: sha512-+2AvZKjJaNq9GQljm3tr0utwrig5BL+jgJGvz5rDpGKNIp+ojcRXWUwBbh/sGIi1QCprR6PsKFakub+w1v+4hQ==}
@@ -2054,7 +2054,7 @@ snapshots:
 
   caniuse-lite@1.0.30001814: {}
 
-  cleaner-spec-reporter@2.0.1: {}
+  cleaner-spec-reporter@3.0.1: {}
 
   comment-parser@1.4.9: {}
 

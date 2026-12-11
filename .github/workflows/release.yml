@@ -102,7 +102,7 @@ jobs:
         with:
           toolchain: nightly-2026-07-29
       - name: Restore cached dependencies (Cargo)
-        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
@@ -166,7 +166,7 @@ jobs:
         with:
           toolchain: nightly-2026-07-29
       - name: Restore cached dependencies (Cargo)
-        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
@@ -219,7 +219,7 @@ jobs:
           echo "/tmp/binaryen-version_123/bin" >> "$GITHUB_PATH"
           /tmp/binaryen-version_123/bin/wasm-opt --version
       - name: Restore cached dependencies (Cargo)
-        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry

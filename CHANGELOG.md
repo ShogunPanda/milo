@@ -1,3 +1,9 @@
+### 2026-12-13 / 0.11.0
+
+- feat(parser): Enabled no_std builds with standalone allocators. (#87)
+- fix(deps): update dependency @cowtech/eslint-config to v12 (#86)
+- fix(deps): update cargo minor and patch updates (#76)
+
 ### 2026-11-23 / 0.10.1
 
 - feat!: Added aggregate limits for HTTP fields. (#68)

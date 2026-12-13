@@ -38,7 +38,8 @@ pub fn find_char(buf: &[u8], start: usize, end: usize, needle: u8) -> Option<usi
     return None;
   }
 
-  memchr::memchr(needle, &buf[start..=end]).map(|i| start + i)
+  // The guard makes end + 1 safe, avoiding RangeInclusive in the hot path.
+  memchr::memchr(needle, &buf[start..end + 1]).map(|i| start + i)
 }
 
 #[inline(always)]
@@ -47,7 +48,7 @@ pub fn find_char2(buf: &[u8], start: usize, end: usize, needle1: u8, needle2: u8
     return None;
   }
 
-  memchr::memchr2(needle1, needle2, &buf[start..=end]).map(|i| start + i)
+  memchr::memchr2(needle1, needle2, &buf[start..end + 1]).map(|i| start + i)
 }
 
 #[inline(always)]

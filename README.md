@@ -91,7 +91,7 @@ milo.dealloc(ptr, message.length)
 
 The default JavaScript entry point uses the SIMD WebAssembly build. Use `@perseveranza-pets/milo/no-simd` when SIMD is not available, and add `/unbundled` to either entry point to load the external `.wasm` file instead of the bundled JavaScript module.
 
-The WebAssembly release build uses immediate-abort panics: panics trap without unwinding or rich panic messages. The debug build also enables the `on_state_change` callback and provides more detailed WebAssembly errors.
+Local and published WebAssembly builds use Rust 1.91.1 stable and Talc on single-threaded WebAssembly. Panics trap without unwinding. The debug build also enables the `on_state_change` callback and provides more detailed WebAssembly errors.
 
 CommonJS projects can use the same entry points from `@perseveranza-pets/milo-cjs`:
 
@@ -107,6 +107,8 @@ node index.js
 ```
 
 ## How to use it (Rust)
+
+The parser requires Rust 1.91.1 or later and uses `no_std` with `alloc`. It uses your application's allocator and panic handler. The `milo-parser` command-line tool uses `std` for file and terminal I/O.
 
 Add `milo-parser` to your `Cargo.toml`:
 

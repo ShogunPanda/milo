@@ -2,8 +2,11 @@
 //! parser returned by `create`. Mutating it requires exclusive access for the
 //! duration of the call; read-only operations must not overlap mutation.
 
+#[cfg(any(debug_assertions, feature = "debug"))]
+use alloc::string::String;
+use alloc::{boxed::Box, vec::Vec};
 use core::ffi::{c_uchar, c_void};
-use std::slice;
+use core::slice;
 
 use crate::Parser;
 
@@ -16,9 +19,12 @@ pub fn milo_has_debug() -> bool { cfg!(any(debug_assertions, feature = "debug"))
 
 #[unsafe(no_mangle)]
 pub fn alloc(len: usize) -> *mut c_void {
-  let buffer = Vec::with_capacity(len);
-  let (ptr, _, _) = { buffer.into_raw_parts() };
-  ptr as *mut c_void
+  let mut buffer = Vec::<u8>::with_capacity(len);
+  let ptr = buffer.as_mut_ptr();
+
+  // Transfer ownership to the caller until dealloc receives the same length.
+  core::mem::forget(buffer);
+  ptr.cast()
 }
 
 /// # Safety
@@ -30,9 +36,8 @@ pub unsafe fn dealloc(ptr: *mut c_void, len: usize) {
     return;
   }
 
-  unsafe {
-    let _ = Vec::from_raw_parts(ptr, len, len);
-  }
+  // SAFETY: alloc reserved len bytes. The caller may not have initialized them.
+  unsafe { drop(Vec::from_raw_parts(ptr.cast::<u8>(), 0, len)) }
 }
 
 /// Creates a new parser.
@@ -199,7 +204,7 @@ pub unsafe fn fail(parser: *mut c_void, code: u8, description_ptr: *const c_ucha
   } else {
     // SAFETY: The caller guarantees a valid, separate description buffer.
     let bytes = unsafe { slice::from_raw_parts(description_ptr, description_len) };
-    std::str::from_utf8(bytes).unwrap_or("Invalid UTF-8 error description")
+    core::str::from_utf8(bytes).unwrap_or("Invalid UTF-8 error description")
   };
   // SAFETY: The caller guarantees exclusive access to a live parser.
   unsafe {

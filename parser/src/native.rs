@@ -1,7 +1,8 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use alloc::{boxed::Box, ffi::CString};
+use core::ffi::{c_char, c_uchar};
 use core::{slice, str};
-use std::ffi::{CString, c_char, c_uchar};
 
 use crate::parse;
 use crate::{Callbacks, Errors, Events, Methods, Parser, States};

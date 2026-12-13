@@ -133,4 +133,4 @@ jobs:
           key: miri-cargo-${{ hashFiles('**/Cargo.toml') }}-${{ hashFiles('**/Cargo.lock') }}
       - name: Miri test (smuggling + memory)
         working-directory: parser
-        run: cargo miri test --test smuggling --test issues
+        run: cargo +nightly-2026-12-11 miri test --test smuggling --test issues

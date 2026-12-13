@@ -17,8 +17,10 @@ jobs:
       - name: Use supported Rust version
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: nightly-2026-12-11
-          components: rustfmt, clippy, rust-src
+          toolchain: 1.91.1
+          components: clippy
+      - name: Install nightly for C++ headers and formatting
+        run: rustup toolchain install nightly-2026-12-11 --profile minimal --component rustfmt
       - name: Add Rust targets
         run: rustup target add wasm32-unknown-unknown
       - name: Use supported Node.js version
@@ -39,7 +41,7 @@ jobs:
             ~/.cargo/git
             parser/target
             macros/target
-            tmp/reference/rust/targets
+            tmp/references/rust
           key: cargo-${{ hashFiles('**/Cargo.toml') }}-${{ hashFiles('**/Cargo.lock') }}
       - name: Restore cached dependencies (PNPM)
         uses: actions/cache@v6
@@ -68,6 +70,8 @@ jobs:
         run: makers lint
       - name: Test
         run: makers test
+      - name: Test WebAssembly without SIMD
+        run: MILO_VARIANT=no-simd pnpm test:wasm
       - name: References
         run: makers references
 

@@ -11,15 +11,15 @@ See the [macros](./macros/README.md) internal crate for more information.
 Required tools:
 
 - [cargo-make](https://github.com/sagiegurari/cargo-make).
-- The pinned Rust nightly toolchain, installed via [rustup](https://rustup.rs/).
+- Rust 1.91.1, installed via [rustup](https://rustup.rs/).
 - [rust-cbindgen](https://github.com/mozilla/cbindgen).
 - [Binaryen](https://github.com/WebAssembly/binaryen), providing `wasm-opt`.
 
-Install the pinned toolchain, the Rust sources required by the WebAssembly release build, and the WebAssembly target:
+Install the stable toolchain and the WebAssembly target. Only C++ header generation needs nightly during the build, to expand macros for cbindgen.
 
 ```sh
-rustup toolchain install nightly-2026-12-11 --component rust-src
-rustup target add wasm32-unknown-unknown
+rustup toolchain install 1.91.1 --component clippy --target wasm32-unknown-unknown
+rustup toolchain install nightly-2026-12-11 --profile minimal
 ```
 
 Run from the repository root:
@@ -32,7 +32,11 @@ This produces debug and release builds for each language in the top-level `dist`
 
 Build tooling is compiled from `scripts` into standalone Rust binaries. Node.js and npm dependencies are not required to build the parser or generate its C++ and WebAssembly packages.
 
-The WebAssembly release build uses immediate-abort panics to keep the artifact smaller. Panics trap without unwinding or rich panic messages. The debug build also enables the `on_state_change` callback and provides more detailed WebAssembly errors.
+Both WebAssembly builds use `panic = "abort"`. The debug build also enables the `on_state_change` callback and provides more detailed WebAssembly errors.
+
+The parser uses `no_std` with `alloc`. Rust applications supply the allocator and panic handler. The standalone builds use Talc for single-threaded WebAssembly and the system allocator for native Unix libraries. For WebAssembly alone, run `sh scripts/wasm/build.sh` from the repository root. This is the same script used by `makers wasm` and the npm release workflow.
+
+Rust formatting, fuzzing and Miri use nightly. Run `rustup toolchain install nightly-2026-12-11 --component rustfmt` for `makers format:rust`. See [the fuzzing guide](./parser/fuzz/README.md) for fuzzing and Miri.
 
 For JavaScript linting and formatting, install the development dependencies with `pnpm install`.
 
@@ -46,18 +50,18 @@ Tests live in `parser/wasm/test` and mirror the Rust integration tests in `parse
 
 ## Build WebAssembly with Docker
 
-The repository includes a Docker image for building the WebAssembly packages without changing the working tree. Build the image from the repository root, then mount the sources read-only and choose a host directory for the generated artifacts:
+Run the official Node.js wasm-builder image directly from the repository root. Mount the sources read-only and choose a writable host directory for the generated artifacts:
 
 ```sh
-docker build -t milo-wasm .
 mkdir -p /path/to/milo-wasm-output
 docker run --rm \
   -v "$PWD:/src:ro" \
   -v "/path/to/milo-wasm-output:/output" \
-  milo-wasm
+  ghcr.io/nodejs/wasm-builder@sha256:5ecea9516595a114abd0f1b8f5458b293f116fe40906249b61b5f2be040bc203 \
+  sh /src/scripts/wasm/build.sh docker
 ```
 
-The container builds both the debug and release profiles in its temporary workspace. The output directory receives the resulting `debug` and `release` packages; the mounted source tree remains read-only.
+The v0.0.11 image provides Alpine Rust 1.91.1, the WebAssembly target and Binaryen 128. Only the locked Cargo dependencies need downloading. The output directory receives both `debug` and `release` packages.
 
 ## Contributing
 

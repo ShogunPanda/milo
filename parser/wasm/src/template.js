@@ -169,7 +169,6 @@ function setupInstance (env, onDestroy) {
     resume: wasm.resume
   }
 
-  /* REPLACE: start */
   return milo
 }
 

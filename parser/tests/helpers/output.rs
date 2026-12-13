@@ -4,20 +4,18 @@ use milo_parser::Parser;
 
 use crate::helpers::context;
 
-pub fn extract_payload(parser: &Parser, from: usize, size: usize) -> (*const c_uchar, impl Fn()) {
-  let context = unsafe { Box::from_raw(parser.context as *mut context::Context) };
-  let (ptr, len, cap) = Vec::into_raw_parts(context.input.as_bytes().into());
-  let _ = Box::into_raw(context);
+pub fn extract_payload(parser: &Parser, from: usize, size: usize) -> (*const c_uchar, impl FnOnce()) {
+  // SAFETY: The test harness keeps the parser's context alive during callbacks.
+  let context = unsafe { &*parser.context.cast::<context::Context>() };
+  let input = context.input.as_bytes().to_vec();
 
   (
     if size > 0 {
-      unsafe { ptr.add(from) }
+      input[from..][..size].as_ptr()
     } else {
       std::ptr::null()
     },
-    move || {
-      unsafe { Vec::from_raw_parts(ptr, len, cap) };
-    },
+    move || drop(input),
   )
 }
 

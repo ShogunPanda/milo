@@ -223,7 +223,7 @@ fn generate_simple_callbacks(info: &BuildInfo) -> String {
     .join(",\n")
 }
 
-fn generate_module(profile: &str, info: &BuildInfo, loader: &str, commonjs: bool) -> Result<String, Box<dyn Error>> {
+fn generate_module(info: &BuildInfo, loader: &str, commonjs: bool) -> Result<String, Box<dyn Error>> {
   let template = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../parser/wasm/src/template.js"))?;
   let version = &info.version;
   let mut output = String::new();
@@ -252,13 +252,6 @@ fn generate_module(profile: &str, info: &BuildInfo, loader: &str, commonjs: bool
         "setters:list" => generate_setters_list(),
         "callbacks:noop" => generate_noop_callbacks(info),
         "callbacks:simple" => generate_simple_callbacks(info),
-        "start" => {
-          if profile == "debug" {
-            "wasm.__start()".to_owned()
-          } else {
-            continue;
-          }
-        }
         _ => {
           eprintln!("Unsupported placeholder type {id}");
           trimmed.to_owned()
@@ -331,8 +324,8 @@ fn generate_variant(
       "export const wasmModule = new WebAssembly.Module(\n  Uint8Array.from(\n    globalThis.atob(\n      '{wasm}'\n    ),\n    c => c.codePointAt(0)\n  )\n)"
     )
   };
-  let unbundled = generate_module(profile, info, &unbundled_loader, commonjs)?;
-  let bundled = generate_module(profile, info, &bundled_loader, commonjs)?;
+  let unbundled = generate_module(info, &unbundled_loader, commonjs)?;
+  let bundled = generate_module(info, &bundled_loader, commonjs)?;
   fs::create_dir_all(&source_folder)?;
   fs::write(source_folder.join("unbundled.js"), unbundled)?;
   fs::write(source_folder.join("index.js"), bundled)?;

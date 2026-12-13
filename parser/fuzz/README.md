@@ -22,11 +22,12 @@ This crate is **not** part of the normal Milo build (it is not a workspace
 member). `cargo-fuzz` builds it only when you invoke `cargo fuzz`.
 
 ```sh
+rustup toolchain install nightly-2026-12-11 --component miri,rust-src
 cargo install cargo-fuzz
 ```
 
-The active toolchain is already `nightly-2026-12-11`, which supports the
-sanitizer flags `cargo-fuzz` uses.
+`parser/fuzz/rust-toolchain.toml` selects `nightly-2026-12-11` for the
+sanitizer flags `cargo-fuzz` uses. The parser itself builds on stable.
 
 ## Run
 
@@ -68,4 +69,4 @@ Crashing inputs land in `parser/fuzz/artifacts/`. For each one:
 2. Reproduce as a Rust test under `parser/tests/` (mirror the `issue_<n>__<desc>`
    convention) using the helpers in `parser/tests/helpers/`.
 3. Fix, then add the regression as a conformance test that also runs under Miri:
-   `cargo +nightly miri test`.
+   `cargo +nightly-2026-12-11 miri test`.

@@ -54,14 +54,6 @@ pub fn generate_callbacks(callbacks: &[String]) -> TokenStream {
       fn logger(message: u64);
     }
 
-    #[cfg(all(any(debug_assertions, feature = "debug"), target_family = "wasm"))]
-    #[unsafe(no_mangle)]
-    pub fn __start() {
-      std::panic::set_hook(Box::new(|panic_info| {
-        debug(format!("WebAssembly panicked: {:#?}", panic_info));
-      }));
-    }
-
     #[cfg(target_family = "wasm")]
     impl Parser {
       #[inline]

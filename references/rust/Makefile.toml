@@ -1,9 +1,6 @@
 [config]
   skip_core_tasks = true
 
-[env]
-  TARGET = { script = ["rustc -vV | sed -n 's|host: ||p'"] }
-
 [tasks.default]
   dependencies = ["test"]
 
@@ -18,29 +15,8 @@
 
 [tasks.release]
   command = "cargo"
-  args = [
-    "build",
-    "-Z",
-    "unstable-options",
-    "--target",
-    "${TARGET}",
-    "--target-dir",
-    "../../tmp/references/rust/targets/release",
-    "--release",
-    "--artifact-dir",
-    "../../tmp/references/rust/release",
-  ]
+  args = ["build", "--release", "--target-dir", "../../tmp/references/rust"]
 
 [tasks.debug]
   command = "cargo"
-  args = [
-    "build",
-    "-Z",
-    "unstable-options",
-    "--target",
-    "${TARGET}",
-    "--target-dir",
-    "../../tmp/references/rust/targets/debug",
-    "--artifact-dir",
-    "../../tmp/references/rust/debug",
-  ]
+  args = ["build", "--target-dir", "../../tmp/references/rust"]

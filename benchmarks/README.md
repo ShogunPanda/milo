@@ -45,6 +45,8 @@ The benchmark binary is written to `tmp/benchmarks/milo-cpp-benchmarks` at the r
 
 Native SIMD is enabled where the compiler and CPU support it. Milo is built with `RUSTFLAGS="-C target-cpu=native"`; llhttp is built with `clang -O3 -DNDEBUG -march=native -flto`.
 
+The x86_64 static library also uses LLVM's `-x86-branches-within-32B-boundaries` option to reduce sensitivity to code layout on [Intel processors affected by the JCC erratum](https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/best-practices/mitigation-strategies-jcc-microcode.html).
+
 ## WebAssembly
 
 The WebAssembly benchmark compares Milo's release WASM package with Undici's `llhttp_simd.wasm` artifact.
@@ -63,7 +65,7 @@ LLHTTP_WASM=../../tmp/external/llhttp_simd.wasm
 LLHTTP_WASM_COMMIT=185e6a1513f8f00a9ef9d2cde028e8cce412b11f
 ```
 
-Milo WASM release builds include both `binary/simd.wasm` and `binary/no-simd.wasm`. The benchmark uses the default SIMD entry point, which is built with immediate-abort panics and optimized with `wasm-opt -O3 --enable-bulk-memory-opt --enable-simd`. The llhttp artifact is Undici's SIMD build.
+Milo WASM release builds include both `binary/simd.wasm` and `binary/no-simd.wasm`. The benchmark uses the default SIMD entry point, which is built with `panic = "abort"` and optimized with `wasm-opt -O3 --enable-bulk-memory-opt --enable-simd`. The llhttp artifact is Undici's SIMD build.
 
 ## Reporting Results
 

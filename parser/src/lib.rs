@@ -1,6 +1,11 @@
+#![no_std]
 #![allow(unused_imports)]
 
 extern crate alloc;
+
+// Rust consumers supply their own allocator and panic handler.
+#[cfg(milo_standalone)]
+mod standalone;
 
 use alloc::ffi::CString;
 use alloc::vec::Vec;

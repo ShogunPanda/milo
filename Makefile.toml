@@ -67,6 +67,7 @@
   dependencies = ["lint:rust:fix", "lint:js:fix"]
 
 [tasks."format:rust"]
+  env = { RUSTUP_TOOLCHAIN = "nightly-2026-12-11" }
   script = [
     "cd macros",
     "cargo fmt",

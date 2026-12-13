@@ -9,9 +9,6 @@ use core::fmt::Debug;
 use core::ptr;
 use core::slice::from_raw_parts;
 use core::str;
-use std::string;
-#[cfg(all(not(target_family = "wasm"), any(debug_assertions, feature = "debug")))]
-use std::time::Instant;
 
 use milo_macros::*;
 
@@ -23,6 +20,45 @@ enum RetainedLine {
   Unchecked,
   Incomplete,
   Cr(usize),
+}
+
+#[cfg(all(unix, any(debug_assertions, feature = "debug")))]
+fn now_ns() -> u128 {
+  let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+  // SAFETY: time is writable for the entire call.
+  if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
+    return 0;
+  }
+
+  time.tv_sec as u128 * 1_000_000_000 + time.tv_nsec as u128
+}
+
+#[cfg(any(debug_assertions, feature = "debug"))]
+fn trace(message: core::fmt::Arguments<'_>) {
+  #[cfg(target_family = "wasm")]
+  debug(format!("{message}"));
+
+  #[cfg(unix)]
+  {
+    use core::fmt::{self, Write};
+
+    // Keep diagnostics independent of the heap and the unwinding runtime.
+    struct Stderr;
+
+    impl Write for Stderr {
+      fn write_str(&mut self, text: &str) -> fmt::Result {
+        // SAFETY: The borrowed bytes remain valid until write returns.
+        let written = unsafe { libc::write(libc::STDERR_FILENO, text.as_ptr().cast(), text.len()) };
+        if written != text.len() as isize {
+          return Err(fmt::Error);
+        }
+
+        Ok(())
+      }
+    }
+
+    let _ = writeln!(Stderr, "{message}");
+  }
 }
 
 impl Parser {
@@ -113,11 +149,10 @@ impl Parser {
     let mut available = limit;
     let mut incomplete_line = false;
 
-    #[cfg(all(not(target_family = "wasm"), any(debug_assertions, feature = "debug")))]
-    let mut last = Instant::now();
-
-    #[cfg(all(not(target_family = "wasm"), any(debug_assertions, feature = "debug")))]
-    let start = Instant::now();
+    #[cfg(all(unix, any(debug_assertions, feature = "debug")))]
+    let start = now_ns();
+    #[cfg(all(unix, any(debug_assertions, feature = "debug")))]
+    let mut last = start;
 
     #[cfg(any(debug_assertions, feature = "debug"))]
     let mut previous_state = self.state;
@@ -171,18 +206,18 @@ impl Parser {
 
     #[cfg(any(debug_assertions, feature = "debug"))]
     if self.debug {
-      eprintln!("[milo_parser::debug] loop enter");
+      trace(format_args!("[milo_parser::debug] loop enter"));
     }
 
     // Until there is data or there is a request to continue
     'parser: while parsing && (!self.paused) && (available != 0 || self.continue_without_data) {
       #[cfg(any(debug_assertions, feature = "debug"))]
       if self.debug {
-        eprintln!(
+        trace(format_args!(
           "[milo_parser::debug] loop before processing: previous_position={}, position={}, available={}, \
            continue_without_data={}",
           previous_position, self.position, available, self.continue_without_data
-        );
+        ));
       }
 
       // Reset the flag before processing; states set it again when they need another
@@ -1479,11 +1514,11 @@ impl Parser {
 
         #[cfg(any(debug_assertions, feature = "debug"))]
         if self.debug {
-          eprintln!(
+          trace(format_args!(
             "[milo_parser::debug] loop before processing: position={}, advanced={}, available={}, \
              continue_without_data={}",
             self.position, advanced, available, self.continue_without_data
-          );
+          ));
         }
       }
 
@@ -1505,25 +1540,25 @@ impl Parser {
       }
 
       // Show the duration of the operation
-      #[cfg(all(not(target_family = "wasm"), any(debug_assertions, feature = "debug")))]
+      #[cfg(all(unix, any(debug_assertions, feature = "debug")))]
       if self.debug {
-        let duration = Instant::now().duration_since(last).as_nanos();
+        let duration = now_ns().saturating_sub(last);
 
         if duration > 0 {
-          eprintln!(
+          trace(format_args!(
             "[milo_parser::debug] loop iteration ({:?}) completed in {} ns",
             self.state_str(),
             duration
-          );
+          ));
         }
 
-        last = Instant::now();
+        last = now_ns();
       }
     }
 
     #[cfg(any(debug_assertions, feature = "debug"))]
     if self.debug {
-      eprintln!("[milo_parser::debug] loop exit");
+      trace(format_args!("[milo_parser::debug] loop exit"));
     }
 
     let consumed = self.position;
@@ -1532,18 +1567,18 @@ impl Parser {
     }
     self.parsed += consumed as u64;
 
-    #[cfg(all(not(target_family = "wasm"), any(debug_assertions, feature = "debug")))]
+    #[cfg(all(unix, any(debug_assertions, feature = "debug")))]
     if self.debug {
-      let duration = Instant::now().duration_since(start).as_nanos();
+      let duration = now_ns().saturating_sub(start);
 
       if duration > 0 {
-        eprintln!(
+        trace(format_args!(
           "[milo_parser::debug] parse ({:?}, consumed {} of {}) completed in {} ns",
           self.state_str(),
           consumed,
           limit,
           duration
-        );
+        ));
       }
     }
 

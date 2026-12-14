@@ -6,6 +6,12 @@ wasm_opt=${WASM_OPT:-wasm-opt}
 wasm_opt_flags=${WASM_OPT_FLAGS:--O3}
 target=wasm32-unknown-unknown
 
+# Older Binaryen releases only expose the full bulk memory feature.
+bulk_memory=--enable-bulk-memory-opt
+if ! "$wasm_opt" --help | grep -q -- --enable-bulk-memory-opt; then
+  bulk_memory=--enable-bulk-memory
+fi
+
 prepare_docker() {
   # Copy only build inputs from the read-only checkout, excluding host artifacts.
   work=$(mktemp -d)
@@ -37,10 +43,10 @@ build() {
       simd=--enable-simd
     fi
 
-    RUSTFLAGS="$flags" cargo rustc --locked --release --lib --crate-type cdylib \
-      --target "$target" "$@" -- --cfg milo_standalone
+    RUSTFLAGS="${RUSTFLAGS:-} $flags" "${CARGO:-cargo}" rustc --locked --release --lib --crate-type cdylib \
+      --target-dir target --target "$target" "$@" -- --cfg milo_standalone
     # Both variants require bulk memory regardless of the optimization flags.
-    "$wasm_opt" $wasm_opt_flags --enable-bulk-memory-opt $simd \
+    "$wasm_opt" $wasm_opt_flags "$bulk_memory" $simd \
       -o "$output/$variant.wasm" "target/$target/release/milo_parser.wasm"
   done
 
@@ -54,7 +60,7 @@ case "$mode" in
 esac
 
 cd parser
-cargo build --locked --release --manifest-path ../scripts/Cargo.toml \
+RUSTFLAGS= "${CARGO:-cargo}" build --locked --release --manifest-path ../scripts/Cargo.toml \
   --target-dir ../scripts/target --bin postbuild-wasm
 
 if [ "$mode" != debug ]; then

@@ -1,3 +1,7 @@
+### 2026-12-14 / 0.11.1
+
+- fix(wasm): Fixed compatibility with older Binaryen releases.
+
 ### 2026-12-13 / 0.11.0
 
 - feat(parser): Enabled no_std builds with standalone allocators. (#87)

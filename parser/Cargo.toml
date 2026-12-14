@@ -1,6 +1,6 @@
 [package]
   name        = "milo-parser"
-  version     = "0.11.0"
+  version     = "0.11.1"
   edition     = "2024"
   rust-version = "1.91.1"
   description = "A fast and embeddable HTTP/1.1 parser."
@@ -21,7 +21,7 @@
   debug = []
 
 [dependencies]
-  milo-macros = { version = "0.11.0", path = "../macros" }
+  milo-macros = { version = "0.11.1", path = "../macros" }
   memchr      = { version = "2.8.0", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

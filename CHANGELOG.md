@@ -1,3 +1,9 @@
+### 2026-12-14 / 0.12.0
+
+- feat(wasm): Expose shared runtime and bundled entry points.
+- fix(deps): update rust crate syn to v3 (#92)
+- fix(deps): update dependency @cowtech/eslint-config to v13 (#91)
+
 ### 2026-12-14 / 0.11.1
 
 - fix(wasm): Fixed compatibility with older Binaryen releases.

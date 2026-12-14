@@ -89,7 +89,9 @@ milo.destroy(parser)
 milo.dealloc(ptr, message.length)
 ```
 
-The default JavaScript entry point uses the SIMD WebAssembly build. Use `@perseveranza-pets/milo/no-simd` when SIMD is not available, and add `/unbundled` to either entry point to load the external `.wasm` file instead of the bundled JavaScript module.
+The default JavaScript entry point loads the external SIMD `.wasm` file. Use `@perseveranza-pets/milo/no-simd` when SIMD is not available. Append `/bundled` to either entry point to use the embedded WebAssembly binary.
+
+If you compile the WebAssembly module yourself, import `setup` or `simple` from `@perseveranza-pets/milo/runtime` or require `@perseveranza-pets/milo-cjs/runtime`. Pass the compiled `WebAssembly.Module` as the first argument, followed by the usual callbacks or options.
 
 Local and published WebAssembly builds use Rust 1.91.1 stable and Talc on single-threaded WebAssembly. Panics trap without unwinding. The debug build also enables the `on_state_change` callback and provides more detailed WebAssembly errors.
 

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { wasmModule } from '../../../dist/wasm/release/package/src/simd/unbundled.js'
+import { wasmModule } from '../../../dist/wasm/release/package/src/simd/index.js'
 
 const TARGET_BYTES = 8n << 30n
 const ERROR_NONE = 0

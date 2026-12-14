@@ -1,5 +1,3 @@
-/* REPLACE: module */
-
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder()
 
@@ -109,11 +107,11 @@ function simpleDrain (spans, spanOverflow, parser) {
 
 export function noop () {}
 
-export function setup (env = {}) {
-  return setupInstance(env)
+export function setupModule (wasmModule, env = {}) {
+  return setupInstance(wasmModule, env)
 }
 
-function setupInstance (env, onDestroy) {
+function setupInstance (wasmModule, env, onDestroy) {
   let { logger: logOption, ...instanceEnvironment } = env
   let logger = noop
   const context = {}
@@ -131,7 +129,6 @@ function setupInstance (env, onDestroy) {
   }
 
   // Create the WASM instance
-  /* eslint-disable-next-line no-undef */
   const instance = new WebAssembly.Instance(wasmModule, {
     env: {
       logger,
@@ -172,7 +169,7 @@ function setupInstance (env, onDestroy) {
   return milo
 }
 
-export function simple ({ maxSpans = 65536 } = {}) {
+export function simpleModule (wasmModule, { maxSpans = 65536 } = {}) {
   if (!Number.isSafeInteger(maxSpans) || maxSpans < 0) {
     throw new RangeError('maxSpans must be a non-negative safe integer')
   }
@@ -184,7 +181,7 @@ export function simple ({ maxSpans = 65536 } = {}) {
   const env = {
     /* REPLACE: callbacks:simple */
   }
-  const milo = setupInstance(env, clearSpans.bind(undefined, spans, spanOverflow))
+  const milo = setupInstance(wasmModule, env, clearSpans.bind(undefined, spans, spanOverflow))
 
   milo.spans = spans
   milo.spanOverflow = spanOverflow

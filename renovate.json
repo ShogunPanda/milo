@@ -4,6 +4,7 @@
   "ignorePresets": ["group:monorepos", "group:recommended"],
   "enabledManagers": ["cargo", "npm", "github-actions", "dockerfile"],
   "schedule": ["* * * * 1"],
+  "minimumReleaseAge": "1 day",
   "prConcurrentLimit": 5,
   "automerge": false,
   "packageRules": [
@@ -30,6 +31,13 @@
     {
       "matchDepNames": ["rust", "dtolnay/rust-toolchain"],
       "fetchChangeLogs": "off"
+    },
+    {
+      "description": "Keep Rust stable on 1.91.1, matching the Alpine rust-wasm used by nodejs/wasm-builder for WASM builds",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["rust"],
+      "matchCurrentValue": "/^\\d+\\.\\d+\\.\\d+$/",
+      "enabled": false
     }
   ]
 }

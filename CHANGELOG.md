@@ -1,3 +1,8 @@
+### 2026-12-29 / 0.13.0
+
+- feat!: Added configurable event buffer capacity. (#101)
+- ci: pin cargo-make to 0.37.24 (#102)
+
 ### 2026-12-14 / 0.12.0
 
 - feat(wasm): Expose shared runtime and bundled entry points.

@@ -30,6 +30,13 @@ function parse (parser, data, limit) {
   return this.parse(parser, data, limit) >>> 0
 }
 
+function setEventsCapacity (parser, capacity) {
+  if (!Number.isSafeInteger(capacity) || capacity < 64 || capacity > 0xffffffff) {
+    return false
+  }
+  return this.set_events_capacity(parser, capacity) !== 0
+}
+
 function fail (parser, code, description) {
   const bytes = textEncoder.encode(description)
   const len = bytes.byteLength
@@ -152,6 +159,7 @@ function setupInstance (wasmModule, env, onDestroy) {
     create: create.bind(wasm),
     destroy: destroy.bind(wasm, onDestroy),
     parse: parse.bind(wasm),
+    setEventsCapacity: setEventsCapacity.bind(wasm),
     getCurrentInput: parser =>
       new DataView(wasm.memory.buffer).getUint32(parser + milo.ParserFields.CURRENT_INPUT, true),
     getCurrentInputLength: parser =>

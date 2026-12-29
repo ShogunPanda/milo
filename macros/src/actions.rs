@@ -4,7 +4,7 @@ use syn::{Expr, Ident, parse_macro_input};
 
 use crate::structs::{EventRequest, FailureRequest};
 
-/// Emits an event carrying an input range.
+/// Emits an input range, optionally reserving bytes for following events.
 pub fn event_with_range(input: TokenStream) -> TokenStream {
   let definition = parse_macro_input!(input as EventRequest);
   let callback = &definition.identifier;
@@ -13,6 +13,7 @@ pub fn event_with_range(input: TokenStream) -> TokenStream {
   let bitmask = format_ident!("EVENT_ACTIVE_{}", definition.identifier.to_string().to_uppercase());
   let offset = definition.offset.as_ref().expect("event_with_range requires offset");
   let length = definition.length.as_ref().expect("event_with_range requires length");
+  let following = definition.following.as_ref().map_or_else(|| quote! { 0 }, |size| quote! { #size });
   let needed = quote! { EVENT_RANGE_SIZE };
   let emit = quote! {
     let at = (self.position + #offset) as u32;
@@ -33,8 +34,8 @@ pub fn event_with_range(input: TokenStream) -> TokenStream {
 
   TokenStream::from(quote! {
     if active_events & #bitmask != 0 {
-      // Reserve space for a later error event and the batch terminator.
-      if event_cursor + #needed + EVENT_ERROR_RESERVE <= EVENTS_BUFFER_SIZE {
+      // Keep following events together, plus error and terminator space.
+      if event_cursor + #needed + (#following) + EVENT_ERROR_RESERVE <= events_capacity {
         #emit
         event_cursor += #needed;
       } else {
@@ -55,6 +56,7 @@ pub fn event_with_error(input: TokenStream) -> TokenStream {
   let emit = quote! {
     let at = u32::try_from(self.position)
       .expect("error offset exceeds the validated 32-bit coordinate range");
+    // SAFETY: The capacity check covers the entire error event.
     unsafe {
       *self.events.add(event_cursor) = #event_type;
       core::ptr::write_unaligned(
@@ -67,7 +69,7 @@ pub fn event_with_error(input: TokenStream) -> TokenStream {
 
   TokenStream::from(quote! {
     if active_events & #bitmask != 0 {
-      if event_cursor + #needed + EVENT_END_SIZE <= EVENTS_BUFFER_SIZE {
+      if event_cursor + #needed + EVENT_END_SIZE <= events_capacity {
         #emit
         event_cursor += #needed;
       } else {
@@ -121,7 +123,7 @@ pub fn event_with_metadata(input: TokenStream) -> TokenStream {
   TokenStream::from(quote! {
     if active_events & #bitmask != 0 {
       // Reserve space for a later error event and the batch terminator.
-      if event_cursor + #needed + EVENT_ERROR_RESERVE <= EVENTS_BUFFER_SIZE {
+      if event_cursor + #needed + EVENT_ERROR_RESERVE <= events_capacity {
         #emit
         event_cursor += #needed;
       } else {

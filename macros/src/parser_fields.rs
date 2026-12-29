@@ -60,6 +60,7 @@ struct ParserStub {
   current_input: WasmPointer,
   current_input_len: WasmUsize,
   retained_offset: WasmUsize,
+  events_capacity: WasmUsize,
   events: WasmPointer,
 }
 

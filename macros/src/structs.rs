@@ -14,6 +14,8 @@ pub struct EventRequest {
   pub identifier: Ident,
   pub offset: Option<Expr>,
   pub length: Option<Expr>,
+  /// Bytes reserved for later events in the same parser operation.
+  pub following: Option<Expr>,
 }
 
 impl Parse for FailureRequest {
@@ -38,6 +40,7 @@ impl Parse for EventRequest {
     let identifier = input.parse()?;
     let mut offset = None;
     let mut length = None;
+    let mut following = None;
 
     // If there is more input
     if !input.is_empty() {
@@ -53,6 +56,11 @@ impl Parse for EventRequest {
 
         // Parse the expression
         length = Some(input.parse::<Expr>()?);
+
+        if !input.is_empty() {
+          input.parse::<Token![,]>()?;
+          following = Some(input.parse::<Expr>()?);
+        }
       }
     }
 
@@ -60,6 +68,7 @@ impl Parse for EventRequest {
       identifier,
       offset,
       length,
+      following,
     })
   }
 }

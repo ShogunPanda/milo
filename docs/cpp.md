@@ -149,7 +149,7 @@ A struct representing a parser. It has the following fields:
 - `unconsumed_len` (`uintptr_t`): The unconsumed data length from the previous execution of `parse` when `manage_unconsumed` is `true`.
 - `current_input` (`const unsigned char*`): The [managed aggregate](#managed-input), or `NULL` if no retained bytes were prepended.
 - `current_input_len` (`uintptr_t`): The length of `current_input`.
-- `events` (`unsigned char[65536]`): Parser-owned event buffer.
+- `events` (`unsigned char*`): Parser-owned event buffer. Do not replace or free it.
 
 All the fields **MUST** be considered readonly, with the following exceptions:
 
@@ -185,6 +185,8 @@ Events are parser-owned records written to `Parser::events` during parsing. They
 Callbacks are replayed from the same event buffer. Setting `active_callbacks` also enables event emission for those callbacks, then callbacks are invoked in event order before `milo_parse()` returns.
 
 The event buffer is terminated by `EVENT_END`. Do not rely on the internal buffer size; always stop reading at `EVENT_END`. Event payload integers are little-endian and may be unaligned, so copy multi-byte values before decoding them.
+
+The buffer defaults to 64 KiB. Use `milo_set_events_capacity(parser, bytes)` after creation to resize it and `milo_get_events_capacity(parser)` to read its capacity. Resizing preserves parser state and the current event batch. It returns `false` during callback replay, for capacities below 64 bytes, if the current batch would not fit, or if allocation fails. Resetting clears the batch without changing capacity. Reacquire `parser->events` after resizing; do not write the internal capacity field directly. Rebuild consumers against the updated header because the parser layout has changed.
 
 If an active event would exceed the internal event buffer, parsing stops before consuming the data that would have produced the event. This is not a parser error and does not pause the parser. Call `milo_parse()` again after draining the event buffer.
 

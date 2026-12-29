@@ -155,6 +155,8 @@ Callbacks are replayed from the same event buffer. Calling `setActiveCallbacks(p
 
 Read the event buffer pointer from `parser + ParserFields.EVENTS`, then drain records from that pointer. The event stream is terminated by `EVENT_END`. Do not rely on the internal buffer size; always stop reading at `EVENT_END`. Event payload integers are little-endian.
 
+The buffer defaults to 64 KiB. Use `setEventsCapacity(parser, bytes)` after creation to resize it and `getEventsCapacity(parser)` to read its capacity. Resizing preserves parser state and the current event batch. It returns `false` during callback replay, for invalid capacities (integers below 64 or above `0xffffffff`), if the current batch would not fit, or if allocation fails. Resetting clears the batch without changing capacity. Reacquire the event pointer and memory views after resizing, since allocation can grow WebAssembly memory.
+
 If an active event would exceed the internal event buffer, parsing stops before consuming the data that would have produced the event. This is not a parser error and does not pause the parser. Call `parse()` again after draining the event buffer.
 
 ### Message Field Limits

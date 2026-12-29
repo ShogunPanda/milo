@@ -182,6 +182,8 @@ Callbacks are replayed from the same event buffer. Setting `active_callbacks` al
 
 The event buffer is terminated by `EVENT_END`. Do not rely on the internal buffer size; always stop reading at `EVENT_END`. Event payload integers are little-endian and may be unaligned, so read multi-byte values with unaligned reads.
 
+The buffer defaults to 64 KiB. Use `parser.set_events_capacity(bytes)` after creation to resize it and `parser.events_capacity()` to read its capacity. Resizing preserves parser state and the current event batch. It returns `false` during callback replay, for capacities below 64 bytes, if the current batch would not fit, or if allocation fails. Resetting the parser clears the batch without changing its capacity. Reacquire raw event pointers after resizing. `events()` returns a slice covering the current capacity.
+
 If an active event would exceed the internal event buffer, parsing stops before consuming the data that would have produced the event. This is not a parser error and does not pause the parser. Call `parse()` again after draining the event buffer.
 
 ## Body Payload Limit

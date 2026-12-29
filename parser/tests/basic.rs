@@ -5,9 +5,9 @@ use std::ffi::c_uchar;
 
 use milo_parser::{
   CALLBACK_ACTIVE_ON_HEADERS, CStringWithLength, ERROR_NONE, ERROR_UNEXPECTED_CHARACTER, ERROR_UNEXPECTED_EOF,
-  ERROR_UNEXPECTED_STATE, EVENT_ACTIVE_ON_HEADER_NAME, EVENT_ACTIVE_ON_HEADER_VALUE, Parser, STATE_BODY_DECISION,
-  STATE_ERROR, STATE_FINISH, STATE_HEADER, STATE_START, STATE_TUNNEL, milo_error_description_string, milo_fail,
-  milo_free_string,
+  ERROR_UNEXPECTED_STATE, EVENT_ACTIVE_ALL, EVENT_ACTIVE_ON_HEADER_NAME, EVENT_ACTIVE_ON_HEADER_VALUE, EVENT_END,
+  EVENT_ERROR, EVENT_HEADERS, EVENT_MESSAGE_COMPLETE, Parser, STATE_BODY_DECISION, STATE_ERROR, STATE_FINISH,
+  STATE_HEADER, STATE_START, STATE_TUNNEL, milo_error_description_string, milo_fail, milo_free_string,
 };
 
 use crate::helpers::{context, create_parser, http, parse};
@@ -537,6 +537,221 @@ fn basic_complete_rejects_invalid_state() {
   assert_eq!(parser.state, STATE_ERROR);
   assert_eq!(parser.error_code, ERROR_UNEXPECTED_STATE);
   assert_eq!(parser.error_description_str(), "Invalid state");
+}
+
+#[test]
+fn basic_event_buffer_resize_preserves_batch() {
+  let mut parser = Parser::new();
+  assert_eq!(parser.events_capacity(), 64 * 1024);
+  assert_eq!(parser.events().len(), parser.events_capacity());
+  parser.active_events = EVENT_ACTIVE_ALL;
+  let request = b"POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\nx";
+  assert_eq!(parser.parse(request), request.len());
+  let original = parser.events().to_vec();
+  let state = parser.state;
+  let parsed = parser.parsed;
+
+  assert!(!parser.set_events_capacity(0));
+  assert!(!parser.set_events_capacity(63));
+  assert!(!parser.set_events_capacity(usize::MAX));
+  assert!(!parser.set_events_capacity(64));
+  assert_eq!(parser.events_capacity(), 64 * 1024);
+  assert_eq!(parser.events(), original);
+
+  for capacity in [32 * 1024, 16 * 1024, 64 * 1024, 128 * 1024] {
+    assert!(parser.set_events_capacity(capacity));
+    assert_eq!(parser.events_capacity(), capacity);
+    assert_eq!(parser.events().len(), capacity);
+    let prefix = original.len().min(capacity);
+    assert_eq!(&parser.events()[..prefix], &original[..prefix]);
+    assert_eq!(parser.state, state);
+    assert_eq!(parser.parsed, parsed);
+  }
+
+  parser.reset(false);
+  assert_eq!(parser.events_capacity(), 128 * 1024);
+  assert!(parser.set_events_capacity(64));
+  assert_eq!(parser.events()[0], EVENT_END);
+
+  parser.fail(ERROR_UNEXPECTED_CHARACTER, "test");
+  let error = parser.events()[..7].to_vec();
+  assert!(parser.set_events_capacity(128));
+  assert_eq!(&parser.events()[..7], error);
+}
+
+#[test]
+fn basic_event_buffer_resize_between_partial_parses() {
+  for capacity in [64, 16 * 1024, 32 * 1024, 64 * 1024] {
+    let mut parser = Parser::new();
+    assert!(parser.set_events_capacity(capacity));
+    parser.active_events = EVENT_ACTIVE_ON_HEADER_VALUE | milo_parser::EVENT_ACTIVE_ON_MESSAGE_COMPLETE;
+    let message = b"POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\nx".repeat(1000);
+    let mut consumed = 0;
+    let mut completions = 0;
+    while consumed < message.len() || parser.continue_without_data {
+      let parsed = parser.parse(&message[consumed..]);
+      assert_eq!(parser.error_code, ERROR_NONE);
+      let events = parser.events();
+      let mut cursor = 0;
+      while events[cursor] != EVENT_END {
+        let event = events[cursor];
+        if event == EVENT_MESSAGE_COMPLETE {
+          completions += 1;
+        }
+        cursor += match event {
+          EVENT_HEADERS => 19,
+          EVENT_ERROR => 6,
+          _ => 9,
+        };
+        assert!(cursor < capacity);
+      }
+      assert!(parsed > 0 || cursor > 0);
+      consumed += parsed;
+      // Grow and shrink a live parser without losing the batch.
+      if consumed > 0 && consumed < message.len() {
+        assert!(parser.set_events_capacity(capacity * 2));
+        assert!(parser.set_events_capacity(capacity));
+      }
+    }
+    assert_eq!(consumed, message.len());
+    assert_eq!(completions, 1000);
+    assert_eq!(parser.state, STATE_START);
+  }
+}
+
+#[test]
+fn basic_event_buffer_full_preserves_headers_terminator() {
+  for capacity in [64, 64 * 1024] {
+    let mut parser = Parser::new();
+    assert!(parser.set_events_capacity(capacity));
+    parser.max_fields_count = usize::MAX;
+    parser.active_events = EVENT_ACTIVE_ON_HEADER_VALUE
+      | milo_parser::EVENT_ACTIVE_ON_HEADERS
+      | milo_parser::EVENT_ACTIVE_ON_DATA
+      | milo_parser::EVENT_ACTIVE_ON_BODY
+      | milo_parser::EVENT_ACTIVE_ON_MESSAGE_COMPLETE;
+
+    // Fill with range records, leaving too little room for HEADERS metadata.
+    let value_count = (capacity - 7) / 9;
+    let message = format!(
+      "POST / HTTP/1.1\r\n{}Content-Length: 1\r\n\r\nx",
+      "X:a\r\n".repeat(value_count - 1)
+    );
+    let consumed = parser.parse(message.as_bytes());
+    assert_eq!(consumed, message.len() - 3);
+    assert_eq!(&message.as_bytes()[consumed..], b"\r\nx");
+    assert_eq!(parser.state, STATE_HEADER);
+    assert_eq!(parser.error_code, ERROR_NONE);
+    for event in parser.events()[..value_count * 9].chunks_exact(9) {
+      assert_eq!(event[0], milo_parser::EVENT_HEADER_VALUE);
+    }
+    assert_eq!(parser.events()[value_count * 9], EVENT_END);
+
+    // The small buffer may split metadata and body into separate batches.
+    let mut offset = consumed;
+    let mut received = Vec::new();
+    while offset < message.len() || parser.continue_without_data {
+      let parsed = parser.parse(&message.as_bytes()[offset..]);
+      assert_eq!(parser.error_code, ERROR_NONE);
+      let mut cursor = 0;
+      while parser.events()[cursor] != EVENT_END {
+        let event = parser.events()[cursor];
+        received.push(event);
+        cursor += if event == EVENT_HEADERS { 19 } else { 9 };
+        assert!(cursor < capacity);
+      }
+      assert!(parsed > 0 || cursor > 0);
+      offset += parsed;
+    }
+    assert_eq!(
+      received,
+      [
+        EVENT_HEADERS,
+        milo_parser::EVENT_DATA,
+        milo_parser::EVENT_BODY,
+        EVENT_MESSAGE_COMPLETE,
+      ]
+    );
+    assert_eq!(parser.state, STATE_START);
+  }
+}
+
+#[test]
+fn basic_event_range_following_reserve() {
+  fn count_events(parser: &Parser, counts: &mut [usize; 256]) -> usize {
+    let mut cursor = 0;
+    while parser.events()[cursor] != EVENT_END {
+      let event = parser.events()[cursor];
+      counts[event as usize] += 1;
+      cursor += 9;
+      assert!(cursor < parser.events_capacity());
+    }
+    cursor
+  }
+
+  for request in [
+    &b"POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\nx"[..],
+    &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Foo\r\n\r\n1;a=b;c\r\nx\r\n0;d=e;f=g\r\nX-Foo: bar\r\n\r\n"[..],
+    &b"HTTP/1.1 204 No Content\r\nX-Foo: bar\r\n\r\n"[..],
+  ] {
+    for active in [
+      // Metadata suspension and debug tracing are outside the range groups.
+      EVENT_ACTIVE_ALL & !(milo_parser::EVENT_ACTIVE_ON_HEADERS | milo_parser::EVENT_ACTIVE_ON_STATE_CHANGE),
+      milo_parser::EVENT_ACTIVE_ON_URL | milo_parser::EVENT_ACTIVE_ON_PROTOCOL | milo_parser::EVENT_ACTIVE_ON_VERSION,
+      milo_parser::EVENT_ACTIVE_ON_PROTOCOL
+        | milo_parser::EVENT_ACTIVE_ON_VERSION
+        | milo_parser::EVENT_ACTIVE_ON_STATUS
+        | milo_parser::EVENT_ACTIVE_ON_REASON,
+      milo_parser::EVENT_ACTIVE_ON_CHUNK_EXTENSION_VALUE | milo_parser::EVENT_ACTIVE_ON_BODY,
+      milo_parser::EVENT_ACTIVE_ON_CHUNK | milo_parser::EVENT_ACTIVE_ON_DATA,
+      milo_parser::EVENT_ACTIVE_ON_TRAILER_NAME | milo_parser::EVENT_ACTIVE_ON_TRAILER_VALUE,
+    ] {
+      let mut reference = Parser::new();
+      reference.active_events = active;
+      assert_eq!(reference.parse(request), request.len());
+      let mut expected = [0; 256];
+      count_events(&reference, &mut expected);
+
+      for capacity in 64..100 {
+        let mut parser = Parser::new();
+        assert!(parser.set_events_capacity(capacity));
+        parser.active_events = active;
+        let input = request.repeat(20);
+        let mut consumed = 0;
+        let mut counts = [0; 256];
+        while consumed < input.len() || parser.continue_without_data {
+          let previous_state = parser.state;
+          let parsed = parser.parse(&input[consumed..]);
+          assert_eq!(parser.error_code, ERROR_NONE, "{}", parser.error_description_str());
+          let used = count_events(&parser, &mut counts);
+          assert!(parsed > 0 || used > 0 || parser.state != previous_state);
+          consumed += parsed;
+        }
+        for (actual, single) in counts.iter().zip(expected) {
+          assert_eq!(*actual, single * 20, "capacity {capacity}, active {active}");
+        }
+        assert_eq!(parser.state, STATE_START);
+      }
+    }
+  }
+}
+
+#[test]
+fn basic_event_buffer_resize_rejected_during_callback() {
+  extern "C" fn on_method(parser: &mut Parser, _at: usize, _len: usize) {
+    assert!(!parser.set_events_capacity(16 * 1024));
+    // SAFETY: The callback has a live parser; the FFI setter rejects replay.
+    unsafe {
+      assert!(!milo_parser::milo_set_events_capacity(parser, 32 * 1024));
+    }
+  }
+
+  let mut parser = Parser::new();
+  parser.callbacks.on_method = on_method;
+  parser.active_callbacks = milo_parser::CALLBACK_ACTIVE_ON_METHOD;
+  let request = b"GET / HTTP/1.1\r\n\r\n";
+  assert_eq!(parser.parse(request), request.len());
+  assert_eq!(parser.events_capacity(), 64 * 1024);
 }
 
 #[test]

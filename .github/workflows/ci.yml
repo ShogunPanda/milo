@@ -51,7 +51,7 @@ jobs:
       - name: Install makers
         uses: taiki-e/cache-cargo-install-action@v3
         with:
-          tool: cargo-make
+          tool: cargo-make@0.37.24
       - name: Install cbindgen
         uses: taiki-e/cache-cargo-install-action@v3
         with:

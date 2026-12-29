@@ -53,6 +53,32 @@ pub fn create() -> *mut c_void {
   ptr
 }
 
+/// Returns the event buffer capacity in bytes.
+///
+/// # Safety
+/// Every raw pointer must satisfy the exported WebAssembly ABI contract.
+#[unsafe(no_mangle)]
+pub unsafe fn get_events_capacity(parser: *const c_void) -> usize {
+  // SAFETY: The caller provides a live parser.
+  unsafe { (*parser.cast::<Parser>()).events_capacity() }
+}
+
+/// Resizes the event buffer while preserving its current batch.
+///
+/// # Safety
+/// Every raw pointer must satisfy the exported WebAssembly ABI contract.
+#[unsafe(no_mangle)]
+pub unsafe fn set_events_capacity(parser: *mut c_void, capacity: usize) -> bool {
+  let parser = parser.cast::<Parser>();
+  // SAFETY: The caller provides a live parser; do not borrow it during replay.
+  unsafe {
+    if (*parser).parsing {
+      return false;
+    }
+    (*parser).set_events_capacity(capacity)
+  }
+}
+
 /// Destroys a parser. During callback replay this is a no-op.
 ///
 /// Returns whether destruction occurred so the JS Simple API only clears collected

@@ -97,6 +97,7 @@ pub struct Parser {
   retained_offset: usize,
 
   // Event buffer. Keep this at the end of the struct for external readers.
+  events_capacity: usize,
   events: *mut c_uchar,
 }
 
@@ -183,6 +184,7 @@ impl Parser {
       current_input: ptr::null(),
       current_input_len: 0,
       retained_offset: 0,
+      events_capacity: EVENTS_BUFFER_SIZE,
       events: events_ptr,
     }
   }
@@ -334,9 +336,16 @@ impl Parser {
   }
 
   #[inline(always)]
-  pub(crate) fn try_emit_event_range(&mut self, event_cursor: &mut usize, event_type: u8, at: u32, len: u32) -> bool {
+  pub(crate) fn try_emit_event_range(
+    &mut self,
+    event_cursor: &mut usize,
+    event_type: u8,
+    at: u32,
+    len: u32,
+    events_capacity: usize,
+  ) -> bool {
     // Reserve six bytes for a later error event and one for the terminator.
-    if *event_cursor + EVENT_RANGE_SIZE + EVENT_ERROR_RESERVE > EVENTS_BUFFER_SIZE {
+    if *event_cursor + EVENT_RANGE_SIZE + EVENT_ERROR_RESERVE > events_capacity {
       return false;
     }
 
@@ -351,8 +360,13 @@ impl Parser {
   }
 
   #[inline(always)]
-  pub(crate) fn try_emit_event_error(&mut self, event_cursor: &mut usize, position: u32) -> bool {
-    if *event_cursor + EVENT_ERROR_SIZE + EVENT_END_SIZE > EVENTS_BUFFER_SIZE {
+  pub(crate) fn try_emit_event_error(
+    &mut self,
+    event_cursor: &mut usize,
+    position: u32,
+    events_capacity: usize,
+  ) -> bool {
+    if *event_cursor + EVENT_ERROR_SIZE + EVENT_END_SIZE > events_capacity {
       return false;
     }
 
@@ -377,9 +391,63 @@ impl Parser {
   /// let mut parser = Parser::new();
   /// parser.events = core::ptr::null_mut();
   /// ```
-  pub fn events(&self) -> &[u8; EVENTS_BUFFER_SIZE] {
-    // SAFETY: The parser owns this array for its lifetime.
-    unsafe { &*self.events.cast::<[u8; EVENTS_BUFFER_SIZE]>() }
+  pub fn events(&self) -> &[u8] {
+    // SAFETY: The parser owns an initialized allocation of events_capacity
+    // bytes.
+    unsafe { slice::from_raw_parts(self.events, self.events_capacity) }
+  }
+
+  pub fn events_capacity(&self) -> usize { self.events_capacity }
+
+  /// Resizes the event buffer without changing parser state or the current
+  /// batch.
+  ///
+  /// Returns false during callback replay, for capacities below 64 bytes, if
+  /// the current batch would not fit, or if allocation fails. On success,
+  /// previously obtained raw event pointers must be reacquired.
+  pub fn set_events_capacity(&mut self, capacity: usize) -> bool {
+    if self.parsing || capacity < 64 || capacity > isize::MAX as usize {
+      return false;
+    }
+    if capacity == self.events_capacity {
+      return true;
+    }
+
+    // Preserve complete records, including the batch terminator, when
+    // shrinking.
+    let events = self.events();
+    let mut used = 0;
+    while events[used] != EVENT_END {
+      used += match events[used] {
+        EVENT_HEADERS => EVENT_METADATA_SIZE,
+        EVENT_ERROR => EVENT_ERROR_SIZE,
+        _ => EVENT_RANGE_SIZE,
+      };
+    }
+    used += EVENT_END_SIZE;
+    if used > capacity {
+      return false;
+    }
+
+    let mut events = Vec::new();
+    if events.try_reserve_exact(capacity).is_err() {
+      return false;
+    }
+    events.resize(capacity, 0);
+    events[..used].copy_from_slice(&self.events()[..used]);
+    let replacement = Box::into_raw(events.into_boxed_slice()).cast::<u8>();
+
+    // SAFETY: The pointer and length describe the parser's original boxed
+    // slice.
+    unsafe {
+      drop(Box::from_raw(ptr::slice_from_raw_parts_mut(
+        self.events,
+        self.events_capacity,
+      )));
+    }
+    self.events = replacement;
+    self.events_capacity = capacity;
+    true
   }
 
   /// Returns input retained for the next managed parse call.
@@ -445,10 +513,16 @@ impl Parser {
         let mut event_cursor = 0usize;
         if let Ok(position) = u32::try_from(self.position) {
           if active_events & EVENT_ACTIVE_ON_MESSAGE_COMPLETE != 0 {
-            self.try_emit_event_range(&mut event_cursor, EVENT_MESSAGE_COMPLETE, position, 0);
+            self.try_emit_event_range(
+              &mut event_cursor,
+              EVENT_MESSAGE_COMPLETE,
+              position,
+              0,
+              self.events_capacity,
+            );
           }
           if active_events & EVENT_ACTIVE_ON_FINISH != 0 {
-            self.try_emit_event_range(&mut event_cursor, EVENT_FINISH, position, 0);
+            self.try_emit_event_range(&mut event_cursor, EVENT_FINISH, position, 0, self.events_capacity);
           }
         }
         // SAFETY: The cursor follows at most two range events in the owned buffer.
@@ -480,7 +554,7 @@ impl Parser {
     if (self.active_events | self.active_callbacks) & EVENT_ACTIVE_ON_ERROR != 0
       && let Ok(position) = u32::try_from(self.position)
     {
-      self.try_emit_event_error(&mut event_cursor, position);
+      self.try_emit_event_error(&mut event_cursor, position, self.events_capacity);
     }
     // SAFETY: The cursor follows at most one error event in the owned event buffer.
     unsafe {
@@ -536,7 +610,10 @@ impl Drop for Parser {
     if !self.events.is_null() {
       // SAFETY: This is the original pointer returned by Box::into_raw.
       unsafe {
-        drop(Box::from_raw(self.events.cast::<[u8; EVENTS_BUFFER_SIZE]>()));
+        drop(Box::from_raw(ptr::slice_from_raw_parts_mut(
+          self.events,
+          self.events_capacity,
+        )));
       }
       self.events = ptr::null_mut();
     }

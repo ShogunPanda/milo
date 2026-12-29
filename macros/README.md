@@ -17,6 +17,8 @@ Everything that is not included **within** the return value will not be present 
 
 The `generate!` macro also emits parser constants and internal byte lookup tables used by syntax validators. These tables are generated at compile time and are not public API.
 
+`event_with_range!(event, offset, length, following_bytes)` accepts an optional fourth argument, defaulting to zero. Reserve the remaining group's maximum payload at each emission so the first active event cannot publish a partial group. Event macros use the `events_capacity` local cached at parse entry.
+
 To return a new code, leverage the `quote!` macro, while for parsing use the `parse_macro_input!` macro. Here's an example:
 
 ```rust

@@ -89,6 +89,8 @@ impl Parser {
     let mut event_cursor = 0usize;
     let mut failed = false;
     let active_events = self.active_events | self.active_callbacks;
+    // Resizing is rejected during parsing and callback replay.
+    let events_capacity = self.events_capacity;
     if !self.current_input.is_null() {
       self.clear_current_input();
     }
@@ -241,13 +243,13 @@ impl Parser {
           STATE_START => {
             if !self.autodetect && self.is_request {
               if has_request_start_events {
-                event_with_range!(on_request, 0, 0);
+                event_with_range!(on_request, 0, 0, EVENT_RANGE_SIZE);
                 event_with_range!(on_message_start, 0, 0);
               }
               move_to!(request_line);
             } else if !self.autodetect {
               if has_response_start_events {
-                event_with_range!(on_response, 0, 0);
+                event_with_range!(on_response, 0, 0, EVENT_RANGE_SIZE);
                 event_with_range!(on_message_start, 0, 0);
               }
               move_to!(status_line);
@@ -258,7 +260,7 @@ impl Parser {
             } else if data.len() >= 5 && data[4] == b'/' && data.starts_with(b"HTTP") {
               self.is_request = false;
               if has_response_start_events {
-                event_with_range!(on_response, 0, 0);
+                event_with_range!(on_response, 0, 0, EVENT_RANGE_SIZE);
                 event_with_range!(on_message_start, 0, 0);
               }
               move_to!(status_line);
@@ -270,7 +272,7 @@ impl Parser {
               // method twice
               self.is_request = true;
               if has_request_start_events {
-                event_with_range!(on_request, 0, 0);
+                event_with_range!(on_request, 0, 0, EVENT_RANGE_SIZE);
                 event_with_range!(on_message_start, 0, 0);
               }
               move_to!(request_line);
@@ -401,9 +403,14 @@ impl Parser {
                 }
 
                 if has_request_line_events {
-                  event_with_range!(on_method, method_start, method_end - method_start);
-                  event_with_range!(on_url, url_start, url_end - url_start);
-                  event_with_range!(on_protocol, protocol_start, protocol_end - protocol_start);
+                  event_with_range!(on_method, method_start, method_end - method_start, 3 * EVENT_RANGE_SIZE);
+                  event_with_range!(on_url, url_start, url_end - url_start, 2 * EVENT_RANGE_SIZE);
+                  event_with_range!(
+                    on_protocol,
+                    protocol_start,
+                    protocol_end - protocol_start,
+                    EVENT_RANGE_SIZE
+                  );
                   event_with_range!(on_version, version_start, 3);
                 }
 
@@ -505,9 +512,9 @@ impl Parser {
                   + (data[status_start + 2] - b'0') as u32;
 
                 if has_response_line_events {
-                  event_with_range!(on_protocol, protocol_start, 4);
-                  event_with_range!(on_version, version_start, 3);
-                  event_with_range!(on_status, status_start, 3);
+                  event_with_range!(on_protocol, protocol_start, 4, 3 * EVENT_RANGE_SIZE);
+                  event_with_range!(on_version, version_start, 3, 2 * EVENT_RANGE_SIZE);
+                  event_with_range!(on_status, status_start, 3, EVENT_RANGE_SIZE);
                   if reason_end > reason_start {
                     event_with_range!(on_reason, reason_start, reason_end - reason_start);
                   }
@@ -561,10 +568,11 @@ impl Parser {
                     fail!(UNEXPECTED_CHARACTER, "Expected Host header");
                   }
 
-                  advance!(2);
+                  // Keep the terminator pending if metadata emission suspends.
                   if has_metadata_event {
                     event_with_metadata!(on_headers, 2);
                   }
+                  advance!(2);
                   move_to!(body_decision);
                   self.continue_without_data = true;
 
@@ -579,8 +587,13 @@ impl Parser {
                 // committing any semantic effects. Otherwise a full event buffer
                 // can suspend between the name and value events after state such
                 // as Content-Length has already been updated.
-                if event_cursor > EVENTS_BUFFER_SIZE - EVENT_ERROR_RESERVE - 2 * EVENT_RANGE_SIZE
-                  && !header_events_fit(event_cursor, has_header_name_event, has_header_value_event)
+                if event_cursor > events_capacity - EVENT_ERROR_RESERVE - 2 * EVENT_RANGE_SIZE
+                  && !header_events_fit(
+                    event_cursor,
+                    has_header_name_event,
+                    has_header_value_event,
+                    events_capacity,
+                  )
                 {
                   suspend!();
                 }
@@ -950,6 +963,7 @@ impl Parser {
                   has_complete_events,
                   has_finish_event,
                   &mut event_cursor,
+                  events_capacity,
                 ) {
                   suspend!();
                 }
@@ -963,6 +977,7 @@ impl Parser {
                     has_complete_events,
                     has_finish_event,
                     &mut event_cursor,
+                    events_capacity,
                   ) {
                     suspend!();
                   }
@@ -977,6 +992,7 @@ impl Parser {
                   has_complete_events,
                   has_finish_event,
                   &mut event_cursor,
+                  events_capacity,
                 ) {
                   suspend!();
                 }
@@ -994,6 +1010,7 @@ impl Parser {
                   has_complete_events,
                   has_finish_event,
                   &mut event_cursor,
+                  events_capacity,
                 ) {
                   suspend!();
                 }
@@ -1006,6 +1023,7 @@ impl Parser {
                     has_complete_events,
                     has_finish_event,
                     &mut event_cursor,
+                    events_capacity,
                   ) {
                     suspend!();
                   }
@@ -1046,7 +1064,7 @@ impl Parser {
               advance!(to_consume_usize);
             } else {
               // Suspend before emitting or consuming any part of the final body segment.
-              if event_cursor + EVENT_BODY_COMPLETION_SIZE + EVENT_ERROR_RESERVE > EVENTS_BUFFER_SIZE {
+              if event_cursor + EVENT_BODY_COMPLETION_SIZE + EVENT_ERROR_RESERVE > events_capacity {
                 suspend!();
               }
               event_with_range!(on_data, 0, to_consume_usize);
@@ -1062,6 +1080,7 @@ impl Parser {
                 has_complete_events,
                 has_finish_event,
                 &mut event_cursor,
+                events_capacity,
               ) {
                 suspend!();
               }
@@ -1148,7 +1167,8 @@ impl Parser {
                 event_with_range!(
                   on_chunk_length,
                   chunk_length_start,
-                  chunk_length_end - chunk_length_start
+                  chunk_length_end - chunk_length_start,
+                  2 * EVENT_RANGE_SIZE
                 );
 
                 // There are extensions
@@ -1159,7 +1179,7 @@ impl Parser {
                   self.continue_without_data = true;
 
                   if self.chunk_size == 0 {
-                    event_with_range!(on_chunk, 3, 0);
+                    event_with_range!(on_chunk, 3, 0, EVENT_RANGE_SIZE);
                     event_with_range!(on_body, 3, 0);
                     advance!(cr + 2);
                     self.fields_bytes = 0;
@@ -1211,7 +1231,12 @@ impl Parser {
 
                 // No value
                 if name_end == cr || data[name_end_raw] == b';' {
-                  event_with_range!(on_chunk_extension_name, name_start, name_end - name_start);
+                  event_with_range!(
+                    on_chunk_extension_name,
+                    name_start,
+                    name_end - name_start,
+                    EVENT_RANGE_SIZE
+                  );
 
                   if name_end_raw == cr {
                     if self.chunk_size == 0 {
@@ -1297,12 +1322,27 @@ impl Parser {
                     }
                   }
 
-                  event_with_range!(on_chunk_extension_name, name_start, name_end - name_start);
+                  event_with_range!(
+                    on_chunk_extension_name,
+                    name_start,
+                    name_end - name_start,
+                    2 * EVENT_RANGE_SIZE
+                  );
 
                   if quoted {
-                    event_with_range!(on_chunk_extension_value, quote_start, value_end - quote_start + 1);
+                    event_with_range!(
+                      on_chunk_extension_value,
+                      quote_start,
+                      value_end - quote_start + 1,
+                      EVENT_RANGE_SIZE
+                    );
                   } else {
-                    event_with_range!(on_chunk_extension_value, value_start, value_end - value_start);
+                    event_with_range!(
+                      on_chunk_extension_value,
+                      value_start,
+                      value_end - value_start,
+                      EVENT_RANGE_SIZE
+                    );
                   }
 
                   let next_semicolon = find_char(data, next_extension, cr, b';').unwrap_or(cr);
@@ -1374,7 +1414,7 @@ impl Parser {
               let to_consume_usize = to_consume as usize;
               body_payload_read += to_consume;
 
-              event_with_range!(on_chunk, 0, to_consume_usize);
+              event_with_range!(on_chunk, 0, to_consume_usize, EVENT_RANGE_SIZE);
               event_with_range!(on_data, 0, to_consume_usize);
 
               if to_consume < expected {
@@ -1408,7 +1448,7 @@ impl Parser {
                 // No more trailers or no trailers at all, message completed
                 if cr == 0 {
                   // Keep the trailer notification and completion in the same batch.
-                  if event_cursor + EVENT_TRAILER_COMPLETION_SIZE + EVENT_ERROR_RESERVE > EVENTS_BUFFER_SIZE {
+                  if event_cursor + EVENT_TRAILER_COMPLETION_SIZE + EVENT_ERROR_RESERVE > events_capacity {
                     suspend!();
                   }
                   event_with_range!(on_trailers, 2, 0);
@@ -1419,6 +1459,7 @@ impl Parser {
                     has_complete_events,
                     has_finish_event,
                     &mut event_cursor,
+                    events_capacity,
                   ) {
                     suspend!();
                   }
@@ -1458,7 +1499,8 @@ impl Parser {
                   event_with_range!(
                     on_trailer_name,
                     trailer_name_start,
-                    trailer_name_end - trailer_name_start
+                    trailer_name_end - trailer_name_start,
+                    EVENT_RANGE_SIZE
                   );
                 }
 
@@ -1531,6 +1573,7 @@ impl Parser {
             EVENT_STATE_CHANGE,
             self.position as u32,
             self.state as u32,
+            events_capacity,
           )
         {
           parsing = false;
@@ -1584,7 +1627,7 @@ impl Parser {
 
     // Append only errors raised by this call, after all preceding events.
     if failed && active_events & EVENT_ACTIVE_ON_ERROR != 0 {
-      self.try_emit_event_error(&mut event_cursor, consumed as u32);
+      self.try_emit_event_error(&mut event_cursor, consumed as u32, events_capacity);
     }
 
     if has_active_events {
@@ -1702,6 +1745,7 @@ impl Parser {
       has_complete_events,
       has_finish_event,
       &mut event_cursor,
+      self.events_capacity,
     ) {
       self.paused = true;
     } else if self.state == STATE_TUNNEL {
@@ -1723,9 +1767,10 @@ impl Parser {
     has_complete_events: bool,
     has_finish_event: bool,
     event_cursor: &mut usize,
+    events_capacity: usize,
   ) -> bool {
     // Never publish a partial completion group that would be replayed on retry.
-    if *event_cursor + EVENT_COMPLETION_SIZE + EVENT_ERROR_RESERVE > EVENTS_BUFFER_SIZE {
+    if *event_cursor + EVENT_COMPLETION_SIZE + EVENT_ERROR_RESERVE > events_capacity {
       return false;
     }
     if has_complete_events {
@@ -1734,9 +1779,9 @@ impl Parser {
         return false;
       }
       if (active_events & EVENT_ACTIVE_ON_MESSAGE_COMPLETE != 0
-        && !self.try_emit_event_range(event_cursor, EVENT_MESSAGE_COMPLETE, at as u32, 0))
+        && !self.try_emit_event_range(event_cursor, EVENT_MESSAGE_COMPLETE, at as u32, 0, events_capacity))
         || (active_events & EVENT_ACTIVE_ON_RESET != 0
-          && !self.try_emit_event_range(event_cursor, EVENT_RESET, at as u32, 0))
+          && !self.try_emit_event_range(event_cursor, EVENT_RESET, at as u32, 0, events_capacity))
       {
         return false;
       }
@@ -1750,7 +1795,7 @@ impl Parser {
     } else if self.has_connection_close {
       if has_finish_event
         && ((!VALIDATED && self.position > u32::MAX as usize)
-          || !self.try_emit_event_range(event_cursor, EVENT_FINISH, self.position as u32, 0))
+          || !self.try_emit_event_range(event_cursor, EVENT_FINISH, self.position as u32, 0, events_capacity))
       {
         return false;
       }
@@ -1770,9 +1815,9 @@ fn checked_event_input_len(input: usize, retained: usize) -> Option<usize> {
 
 #[cold]
 #[inline(never)]
-fn header_events_fit(event_cursor: usize, has_name: bool, has_value: bool) -> bool {
+fn header_events_fit(event_cursor: usize, has_name: bool, has_value: bool, capacity: usize) -> bool {
   let size = (has_name as usize + has_value as usize) * EVENT_RANGE_SIZE;
-  size == 0 || event_cursor + size + EVENT_ERROR_RESERVE <= EVENTS_BUFFER_SIZE
+  size == 0 || event_cursor + size + EVENT_ERROR_RESERVE <= capacity
 }
 
 #[cfg(all(test, target_pointer_width = "64"))]

@@ -23,6 +23,7 @@ enum GetterType {
 }
 
 const GETTERS: &[(&str, GetterType, &str)] = &[
+  ("getEventsCapacity", GetterType::Number, "get_events_capacity"),
   ("isAutodetect", GetterType::Bool, "is_autodetect"),
   ("isRequest", GetterType::Bool, "is_request"),
   ("isPaused", GetterType::Bool, "is_paused"),

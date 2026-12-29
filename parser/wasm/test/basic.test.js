@@ -3,6 +3,229 @@ import { it } from 'node:test'
 import { createParser, http, setup } from './helpers.js'
 
 // Keep case names aligned with parser/tests/basic.rs for coverage comparisons.
+it('basic_event_buffer_resize_preserves_batch', t => {
+  const { milo, parser, parse } = createParser(t, setup)
+  assert.equal(milo.getEventsCapacity(parser), 64 * 1024)
+  milo.setActiveEvents(parser, milo.EVENT_ACTIVE_ALL)
+  const request = 'POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\nx'
+  assert.equal(parse(request), Buffer.byteLength(request))
+
+  const eventBytes = () => {
+    const view = new DataView(milo.memory.buffer)
+    const ptr = view.getUint32(parser + milo.ParserFields.EVENTS, true)
+    return new Uint8Array(milo.memory.buffer, ptr, milo.getEventsCapacity(parser))
+  }
+  const original = eventBytes().slice()
+  for (const capacity of [0, 63, -1, 1.5, NaN, Infinity, 2 ** 32, 64]) {
+    assert.equal(milo.setEventsCapacity(parser, capacity), false)
+    assert.equal(milo.getEventsCapacity(parser), 64 * 1024)
+    assert.deepEqual(eventBytes(), original)
+  }
+  for (const capacity of [32 * 1024, 16 * 1024, 64 * 1024, 128 * 1024]) {
+    assert.equal(milo.setEventsCapacity(parser, capacity), true)
+    assert.equal(milo.getEventsCapacity(parser), capacity)
+    const prefix = Math.min(capacity, original.length)
+    assert.deepEqual(eventBytes().subarray(0, prefix), original.subarray(0, prefix))
+  }
+  milo.reset(parser, false)
+  assert.equal(milo.getEventsCapacity(parser), 128 * 1024)
+  assert.equal(milo.setEventsCapacity(parser, 64), true)
+  assert.equal(eventBytes()[0], milo.EVENT_END)
+})
+
+it('basic_event_buffer_resize_between_partial_parses', t => {
+  const milo = setup()
+  const parser = milo.create()
+  t.after(() => milo.destroy(parser))
+  milo.setActiveEvents(parser, milo.EVENT_ACTIVE_ON_HEADER_VALUE | milo.EVENT_ACTIVE_ON_MESSAGE_COMPLETE)
+  const message = Buffer.from('POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\nx'.repeat(1000))
+  const ptr = milo.alloc(message.length)
+  t.after(() => milo.dealloc(ptr, message.length))
+
+  for (const capacity of [64, 16 * 1024, 32 * 1024, 64 * 1024]) {
+    milo.reset(parser, false)
+    assert.equal(milo.setEventsCapacity(parser, capacity), true)
+    new Uint8Array(milo.memory.buffer, ptr, message.length).set(message)
+    let consumed = 0
+    let completions = 0
+    while (consumed < message.length || milo.shouldContinueWithoutData(parser)) {
+      const parsed = milo.parse(parser, ptr + consumed, message.length - consumed)
+      assert.equal(milo.getErrorCode(parser), milo.ERROR_NONE)
+      const view = new DataView(milo.memory.buffer)
+      const eventsPtr = view.getUint32(parser + milo.ParserFields.EVENTS, true)
+      const events = new Uint8Array(milo.memory.buffer, eventsPtr, capacity)
+      let cursor = 0
+      while (events[cursor] !== milo.EVENT_END) {
+        const event = events[cursor]
+        if (event === milo.EVENT_MESSAGE_COMPLETE) {
+          completions++
+        }
+        cursor += event === milo.EVENT_HEADERS ? 19 : event === milo.EVENT_ERROR ? 6 : 9
+        assert.ok(cursor < capacity)
+      }
+      assert.ok(parsed > 0 || cursor > 0)
+      consumed += parsed
+      assert.equal(milo.setEventsCapacity(parser, capacity * 2), true)
+      assert.equal(milo.setEventsCapacity(parser, capacity), true)
+    }
+    assert.equal(completions, 1000)
+    assert.equal(milo.getState(parser), milo.STATE_START)
+  }
+})
+
+it('basic_event_buffer_full_preserves_headers_terminator', () => {
+  const milo = setup()
+  for (const capacity of [64, 64 * 1024]) {
+    const parser = milo.create()
+    // Fill with range records, leaving too little room for HEADERS metadata.
+    const valueCount = Math.floor((capacity - 7) / 9)
+    const message = Buffer.from(`POST / HTTP/1.1\r\n${'X:a\r\n'.repeat(valueCount - 1)}Content-Length: 1\r\n\r\nx`)
+    const ptr = milo.alloc(message.length)
+    const eventBytes = () => {
+      const view = new DataView(milo.memory.buffer)
+      const eventsPtr = view.getUint32(parser + milo.ParserFields.EVENTS, true)
+      return new Uint8Array(milo.memory.buffer, eventsPtr, capacity)
+    }
+    try {
+      assert.equal(milo.setEventsCapacity(parser, capacity), true)
+      milo.setMaxFieldsCount(parser, 0xffffffff)
+      milo.setActiveEvents(
+        parser,
+        milo.EVENT_ACTIVE_ON_HEADER_VALUE |
+          milo.EVENT_ACTIVE_ON_HEADERS |
+          milo.EVENT_ACTIVE_ON_DATA |
+          milo.EVENT_ACTIVE_ON_BODY |
+          milo.EVENT_ACTIVE_ON_MESSAGE_COMPLETE
+      )
+      new Uint8Array(milo.memory.buffer, ptr, message.length).set(message)
+      const consumed = milo.parse(parser, ptr, message.length)
+      assert.equal(consumed, message.length - 3)
+      assert.equal(message.subarray(consumed).toString(), '\r\nx')
+      assert.equal(milo.getState(parser), milo.STATE_HEADER)
+      assert.equal(milo.getErrorCode(parser), milo.ERROR_NONE)
+      const first = eventBytes()
+      for (let cursor = 0; cursor < valueCount * 9; cursor += 9) {
+        assert.equal(first[cursor], milo.EVENT_HEADER_VALUE)
+      }
+      assert.equal(first[valueCount * 9], milo.EVENT_END)
+
+      // The small buffer may split metadata and body into separate batches.
+      let offset = consumed
+      const received = []
+      while (offset < message.length || milo.shouldContinueWithoutData(parser)) {
+        const parsed = milo.parse(parser, ptr + offset, message.length - offset)
+        assert.equal(milo.getErrorCode(parser), milo.ERROR_NONE)
+        const events = eventBytes()
+        let cursor = 0
+        while (events[cursor] !== milo.EVENT_END) {
+          const event = events[cursor]
+          received.push(event)
+          cursor += event === milo.EVENT_HEADERS ? 19 : 9
+          assert.ok(cursor < capacity)
+        }
+        assert.ok(parsed > 0 || cursor > 0)
+        offset += parsed
+      }
+      assert.deepEqual(received, [milo.EVENT_HEADERS, milo.EVENT_DATA, milo.EVENT_BODY, milo.EVENT_MESSAGE_COMPLETE])
+      assert.equal(milo.getState(parser), milo.STATE_START)
+    } finally {
+      milo.destroy(parser)
+      milo.dealloc(ptr, message.length)
+    }
+  }
+})
+
+it('basic_event_range_following_reserve', t => {
+  const milo = setup()
+  const parser = milo.create()
+  t.after(() => milo.destroy(parser))
+
+  function countEvents (counts) {
+    const view = new DataView(milo.memory.buffer)
+    const ptr = view.getUint32(parser + milo.ParserFields.EVENTS, true)
+    const events = new Uint8Array(milo.memory.buffer, ptr, milo.getEventsCapacity(parser))
+    let cursor = 0
+    while (events[cursor] !== milo.EVENT_END) {
+      counts[events[cursor]]++
+      cursor += 9
+      assert.ok(cursor < events.length)
+    }
+    return cursor
+  }
+
+  for (const request of [
+    'POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\nx',
+    'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Foo\r\n\r\n1;a=b;c\r\nx\r\n0;d=e;f=g\r\nX-Foo: bar\r\n\r\n',
+    'HTTP/1.1 204 No Content\r\nX-Foo: bar\r\n\r\n'
+  ]) {
+    const input = Buffer.from(request.repeat(20))
+    const ptr = milo.alloc(input.length)
+    try {
+      new Uint8Array(milo.memory.buffer, ptr, input.length).set(input)
+      for (const active of [
+        // Metadata suspension and debug tracing are outside the range groups.
+        milo.EVENT_ACTIVE_ALL & ~(milo.EVENT_ACTIVE_ON_HEADERS | milo.EVENT_ACTIVE_ON_STATE_CHANGE),
+        milo.EVENT_ACTIVE_ON_URL | milo.EVENT_ACTIVE_ON_PROTOCOL | milo.EVENT_ACTIVE_ON_VERSION,
+        milo.EVENT_ACTIVE_ON_PROTOCOL |
+          milo.EVENT_ACTIVE_ON_VERSION |
+          milo.EVENT_ACTIVE_ON_STATUS |
+          milo.EVENT_ACTIVE_ON_REASON,
+        milo.EVENT_ACTIVE_ON_CHUNK_EXTENSION_VALUE | milo.EVENT_ACTIVE_ON_BODY,
+        milo.EVENT_ACTIVE_ON_CHUNK | milo.EVENT_ACTIVE_ON_DATA,
+        milo.EVENT_ACTIVE_ON_TRAILER_NAME | milo.EVENT_ACTIVE_ON_TRAILER_VALUE
+      ]) {
+        milo.reset(parser, false)
+        assert.equal(milo.setEventsCapacity(parser, 64 * 1024), true)
+        milo.setActiveEvents(parser, active)
+        assert.equal(milo.parse(parser, ptr, Buffer.byteLength(request)), Buffer.byteLength(request))
+        const expected = new Array(256).fill(0)
+        countEvents(expected)
+
+        for (let capacity = 64; capacity < 100; capacity++) {
+          milo.reset(parser, false)
+          assert.equal(milo.setEventsCapacity(parser, capacity), true)
+          const counts = new Array(256).fill(0)
+          let consumed = 0
+          while (consumed < input.length || milo.shouldContinueWithoutData(parser)) {
+            const previousState = milo.getState(parser)
+            const parsed = milo.parse(parser, ptr + consumed, input.length - consumed)
+            assert.equal(milo.getErrorCode(parser), milo.ERROR_NONE)
+            const used = countEvents(counts)
+            assert.ok(parsed > 0 || used > 0 || milo.getState(parser) !== previousState)
+            consumed += parsed
+          }
+          for (let event = 0; event < counts.length; event++) {
+            assert.equal(counts[event], expected[event] * 20, `capacity ${capacity}, active ${active}`)
+          }
+          assert.equal(milo.getState(parser), milo.STATE_START)
+        }
+      }
+    } finally {
+      milo.dealloc(ptr, input.length)
+    }
+  }
+})
+
+it('basic_event_buffer_resize_rejected_during_callback', t => {
+  let calls = 0
+  const milo = setup({
+    on_method (parser) {
+      calls++
+      assert.equal(milo.setEventsCapacity(parser, 16 * 1024), false)
+    }
+  })
+  const parser = milo.create()
+  t.after(() => milo.destroy(parser))
+  milo.setActiveCallbacks(parser, milo.CALLBACK_ACTIVE_ON_METHOD)
+  const request = Buffer.from('GET / HTTP/1.1\r\n\r\n')
+  const ptr = milo.alloc(request.length)
+  t.after(() => milo.dealloc(ptr, request.length))
+  new Uint8Array(milo.memory.buffer, ptr, request.length).set(request)
+  assert.equal(milo.parse(parser, ptr, request.length), request.length)
+  assert.equal(calls, 1)
+  assert.equal(milo.getEventsCapacity(parser), 64 * 1024)
+})
+
 it('basic_error_description_is_clamped_and_terminated', t => {
   const { milo, parser } = createParser(t, setup)
   milo.fail(parser, milo.ERROR_UNEXPECTED_CHARACTER, 'a'.repeat(300))

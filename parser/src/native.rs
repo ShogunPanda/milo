@@ -64,6 +64,34 @@ pub unsafe extern "C" fn milo_free_string(s: CStringWithLength) {
 #[unsafe(no_mangle)]
 pub extern "C" fn milo_create() -> *mut Parser { Box::into_raw(Box::new(Parser::new())) }
 
+/// Returns the event buffer capacity in bytes.
+///
+/// # Safety
+/// `parser` must point to a live, properly aligned parser.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn milo_get_events_capacity(parser: *const Parser) -> usize {
+  // SAFETY: The caller provides a live parser.
+  unsafe { (*parser).events_capacity() }
+}
+
+/// Resizes the event buffer, preserving the current batch. Returns false if the
+/// capacity is below 64 bytes, the batch would not fit, allocation fails, or a
+/// callback is replaying. Reacquire event pointers after a successful resize.
+///
+/// # Safety
+/// `parser` must be live, aligned, and exclusively accessible except during its
+/// callback replay, when this operation is rejected.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn milo_set_events_capacity(parser: *mut Parser, capacity: usize) -> bool {
+  // SAFETY: The caller provides a live parser; do not borrow it during replay.
+  unsafe {
+    if (*parser).parsing {
+      return false;
+    }
+    (*parser).set_events_capacity(capacity)
+  }
+}
+
 /// Destroys a parser. During callback replay this is a no-op.
 ///
 /// # Safety
